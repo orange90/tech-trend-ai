@@ -1,0 +1,61 @@
+name: Daily Tech News Crawl
+
+on:
+  schedule:
+    # 每天早上8:00 UTC (北京时间16:00) 运行
+    - cron: '0 8 * * *'
+  workflow_dispatch: # 允许手动触发
+
+jobs:
+  daily-task:
+    runs-on: ubuntu-latest
+    
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      FROM_EMAIL: ${{ secrets.FROM_EMAIL }}
+      
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        
+    - name: Install dependencies
+      run: |
+        cd backend
+        pip install -r requirements-actions.txt
+        
+    - name: Run daily crawl and analysis
+      run: |
+        cd backend
+        python daily_task.py
+        
+    - name: Upload results as artifact
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: daily-results-${{ github.run_number }}
+        path: backend/daily_results.json
+        retention-days: 30
+        
+    - name: Commit results (optional)
+      if: success()
+      run: |
+        cd backend
+        if [ -f daily_results.json ]; then
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          mkdir -p ../results
+          cp daily_results.json "../results/$(date +%Y-%m-%d).json"
+          git add ../results/
+          git diff --staged --quiet || git commit -m "📊 Daily crawl results $(date +%Y-%m-%d)"
+          git push || echo "No changes to push"
+        fi
